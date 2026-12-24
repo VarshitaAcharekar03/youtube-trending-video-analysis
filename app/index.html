@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Trending Conversational EDA</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root { --bg: #0f172a; --panel: #111827; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --border: #334155; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0 20px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .kpi .label { color: var(--muted); font-size: 12px; }
+    .kpi .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    form { display: flex; gap: 10px; margin-bottom: 12px; }
+    input { flex: 1; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+    button { padding: 12px 18px; border-radius: 8px; border: 0; background: var(--accent); color: #062033; font-weight: 700; cursor: pointer; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .chip { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 999px; font-size: 12px; cursor: pointer; }
+    .result { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .insights { margin: 0 0 12px; padding-left: 18px; color: #e2e8f0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; }
+    .caveat { margin-top: 12px; color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>YouTube Trending Conversational EDA</h1>
+    <div class="kpis" id="kpis"></div>
+    <form id="ask-form">
+      <input id="prompt" placeholder="Ask e.g. Compare engagement score across IN and US by category" required />
+      <button type="submit">Analyze</button>
+    </form>
+    <div class="chips">
+      <span class="chip" data-q="Compare engagement score across IN and US by category">IN vs US by category</span>
+      <span class="chip" data-q="Top 10 channels by total views in IN">Top IN channels</span>
+      <span class="chip" data-q="Engagement score trend over time by year">Yearly trend</span>
+      <span class="chip" data-q="Scatter plot of views vs engagement score in US">Views vs engagement</span>
+    </div>
+    <div class="result" id="result" hidden>
+      <ul class="insights" id="insights"></ul>
+      <div id="chart" style="height: 400px;"></div>
+      <div style="overflow-x:auto;"><table id="table"></table></div>
+      <div class="caveat" id="caveats"></div>
+    </div>
+  </div>
+  <script>
+    async function loadOverview() {
+      const res = await fetch("/overview");
+      const d = await res.json();
+      document.getElementById("kpis").innerHTML = `
+        <div class="kpi"><div class="label">Rows</div><div class="val">${d.total_rows.toLocaleString()}</div></div>
+        <div class="kpi"><div class="label">Countries</div><div class="val">${d.countries_count}</div></div>
+        <div class="kpi"><div class="label">Median Views</div><div class="val">${Math.round(d.median_views).toLocaleString()}</div></div>
+        <div class="kpi"><div class="label">Top Category (Engagement)</div><div class="val">${d.top_engagement_category || "-"}</div></div>
+      `;
+    }
+    async function runPrompt(prompt) {
+      document.getElementById("prompt").value = prompt;
+      const res = await fetch("/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt })
+      });
+      const data = await res.json();
+      const box = document.getElementById("result");
+      box.hidden = false;
+      document.getElementById("insights").innerHTML = (data.insights || []).map(x => `<li>${x}</li>`).join("");
+      if (data.chart) {
+        Plotly.newPlot("chart", data.chart.data || [], { ...(data.chart.layout || {}), paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#f8fafc" } }, { responsive: true });
+      }
+      const rows = data.table || [];
+      if (rows.length) {
+        const cols = Object.keys(rows[0]);
+        document.getElementById("table").innerHTML =
+          `<thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead>` +
+          `<tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`).join("")}</tbody>`;
+      }
+      document.getElementById("caveats").textContent = "Caveats: " + (data.caveats || []).join(" | ");
+    }
+    document.getElementById("ask-form").addEventListener("submit", e => {
+      e.preventDefault();
+      runPrompt(document.getElementById("prompt").value);
+    });
+    document.querySelectorAll(".chip").forEach(el => el.addEventListener("click", () => runPrompt(el.dataset.q)));
+    loadOverview();
+  </script>
+</body>
+</html>
